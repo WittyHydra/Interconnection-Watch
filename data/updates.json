@@ -1,9 +1,9 @@
 {
   "meta": {
-    "lastRun": "2026-10-26",
+    "lastRun": "2026-11-02",
     "sourcesChecked": 11,
     "totalUpdates": 62,
-    "notes": "No new items found this cycle. Could not complete research for: us-east-central, us-south-west, canada."
+    "notes": "No new items found this cycle. 2 entries aged out of the 12-month \"recent\" window. Could not complete research for: us-east-central, us-south-west, canada."
   },
   "updates": [
     {
@@ -231,7 +231,7 @@
       "url": "",
       "date": "2025-11",
       "summary": "Supplemental procedures for the Load Interconnection System Impact Study.",
-      "isRecentChange": true,
+      "isRecentChange": false,
       "detectedAt": "2026-09-26"
     },
     {
@@ -651,7 +651,7 @@
       "url": "https://www.hydroquebec.com/data/transenergie/pdf/e-12-01-version-eng.pdf",
       "date": "2025-11",
       "summary": "Sets minimum technical requirements for interconnecting distributed/self-generation (including certified inverters ≤100 kW) to the medium/low-voltage distribution system.",
-      "isRecentChange": true,
+      "isRecentChange": false,
       "detectedAt": "2026-09-26"
     },
     {
