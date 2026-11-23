@@ -1,9 +1,9 @@
 {
   "meta": {
-    "lastRun": "2026-11-16",
+    "lastRun": "2026-11-23",
     "sourcesChecked": 11,
     "totalUpdates": 62,
-    "notes": "No new items found this cycle. Could not complete research for: us-east-central, us-south-west, canada."
+    "notes": "No new items found this cycle. 1 entry aged out of the 12-month \"recent\" window. Could not complete research for: us-east-central, us-south-west, canada."
   },
   "updates": [
     {
@@ -159,7 +159,7 @@
       "url": "https://www.misoenergy.org/planning/resource-utilization/generator-interconnection/",
       "date": "2025-11-21",
       "summary": "Legacy application portal decommissioned; all interconnection activity moved to the new Generation Interconnection Application Portal.",
-      "isRecentChange": true,
+      "isRecentChange": false,
       "detectedAt": "2026-09-26"
     },
     {
