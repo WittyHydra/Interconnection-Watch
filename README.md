@@ -70,10 +70,11 @@ When the page runs as a claude.ai artifact, it uses three platform capabilities:
 Outside claude.ai there is no shared data store, so:
 
 - **Documents:** documents, the EMT comparison, upcoming dates and the digest come from the snapshot bundled in `data.js`.
+- **Weekly GitHub check:** if the site also serves `data/updates.json` (written every Monday by the GitHub Actions job, see [GitHub Pages with the weekly check](#github-pages-with-the-weekly-check)), the page loads it and adds any document the snapshot doesn't already have. A document already in the snapshot (same URL or title) keeps the snapshot's fuller record. The header's **Last checked** date comes from that file, and the banner shows the date of the last run and any operator groups it couldn't finish. If the file is missing, or the page is opened straight from disk, the page uses the snapshot alone.
 - **Reviews and projects:** saved in **this browser only**, in `localStorage` under the key `iw-local-v1`. They survive reloads and stay in step across tabs of the same site. Other people and other devices can't see them.
-- **Banner:** an orange banner explains this and links to the live dashboard.
+- **Notice:** a one-line notice says reviews and projects stay in this browser and links to **Back up**. It can be dismissed (remembered as `iw-banner-local-v1`), except when the browser blocks storage. The footer explains where this copy's documents come from and links to the live dashboard.
 - **Backup and restore:** buttons on the Projects tab let you move or keep your data (see [Backup and restore](#backup-and-restore-static-hosting-only)).
-- **No sign-in, so no owners:** owner assignment and colleague search are hidden.
+- **No sign-in, so no owners:** owner assignment, colleague search and the **Assigned to me** status filter are hidden.
 - **Storage blocked:** if the browser blocks site storage (some private modes), everything still works but only until the page is closed. The banner says so.
 
 ---
@@ -99,16 +100,16 @@ Two **topics** cut across categories and can be used as filters in the Feed:
 ## Header and summary counters
 
 **Header chips**
-- **Last checked**: the date of the most recent weekly check. Shown as "not yet run", with a warning style, until the first check has run.
+- **Last checked**: the date of the most recent weekly check. Shown as "not yet run", with a warning style, until the first check has run. The dot turns orange when the last run is more than 9 days old, and amber when the last GitHub check was incomplete; hover over the chip for the reason.
 - **Next check**: the date of the next scheduled check, or "Mondays, IST" if none is recorded.
 
-**Summary counters** (top of every view)
+**Summary counters** (top of every view). Each counter is also a shortcut: **Documents logged** clears every feed filter, **Changed in 12 mo**, **EMT guidelines**, **Large-load documents** and **Marked action needed** filter the feed (click again to undo; the active one is highlighted), **Dates in next 90 days** opens Upcoming dates at 90 days, and **Sources tracked** jumps to **Find a source**.
 
 | Counter | Meaning |
 |---|---|
 | Sources tracked | Number of sources in the configuration (59) |
 | Documents logged | Total documents in the tracker |
-| Changed in 12 mo | Documents flagged as having activity in the trailing 12 months (`isRecentChange`) |
+| Changed in 12 mo | Documents published, revised or taking effect in the trailing 12 months (or later), worked out from their dates each time the page loads |
 | EMT guidelines | Documents in the EMT Guideline category |
 | Large-load documents | Documents in the large-load topic |
 | Dates in next 90 days | Effective dates and milestones falling between today and 90 days from now |
@@ -131,7 +132,7 @@ The Feed lists every document as a card. It has a filter rail on the left and a 
 
 ### Toolbar
 
-- **Search**: matches titles, summaries, operator codes and names, categories, effective-date notes, procedure stages and your review notes. Several words are combined with AND, so every word must appear somewhere (e.g. `MOD-026 nerc`).
+- **Search**: press `/` anywhere to jump to the search box, and `Esc` to clear it. Matches titles, summaries, operator codes and names, categories, effective-date notes, procedure stages and your review notes. Several words are combined with AND, so every word must appear somewhere (e.g. `MOD-026 nerc`).
 - **Sort**:
   - *Effective date* (default): newest effective date first. Falls back to the published date, then the date added.
   - *Published date*: newest publication first. Undated items go last.
@@ -146,6 +147,7 @@ The Feed lists every document as a card. It has a filter rail on the left and a 
   - Assigned to me (claude.ai only)
   - Broken links: documents whose link was found broken or moved
 - **Export CSV**: downloads exactly the documents currently shown (see [CSV exports](#csv-exports)).
+- **Active filters**: every filter in use appears as a chip above the results. Click a chip to remove that filter, or **Clear all**. When nothing matches, the empty feed offers a **Clear filters** button.
 
 A result line shows "Showing *N* of *M* documents", plus the selected operator and search text.
 
@@ -162,7 +164,7 @@ Each card shows:
   - operator code (hover for the full name)
   - region
   - category, colour-coded
-  - **Recent**, for activity in the last 12 months
+  - **Recent**, when the document was published, revised or takes effect within the last 12 months (or later). It is worked out from the dates, so it drops off on its own; the stored `isRecentChange` flag is used only for a document with no dates
   - **Date unconfirmed**, when the effective date is low-confidence
   - the review status pill on the right
 - **Title**: links to the source document (opens in a new tab). Documents with no public link show the title as plain text.
@@ -260,7 +262,7 @@ Most RTO large-load filings made in November 2026 in response to FERC's June 202
 Two tables:
 
 1. **What OASIS monitors**: the 18 posting types an OASIS node carries (OATT revisions, business practices, ATC/AFC/TTC, ATCID, transmission service requests and reservations, curtailments, outages, Order 881 line ratings, Order 890 study metrics, generator interconnection queue and reports, Order 845 study metrics, Order 2023 heatmap, planning, Standards of Conduct, ancillary services, NITS designations, conditional firm/redispatch, discounts and waivers), with the regulatory basis and what the weekly check watches for. The count in the last column filters the provider table.
-2. **Transmission providers**: each operator and utility with its OASIS platform (OATI webSmartOASIS, an RTO's own OASIS, "posts on the RTO's OASIS" for member TOs, or no FERC OASIS for ERCOT and Canadian operators), the OASIS node code, the posting types monitored, notes and a link. OATI-hosted providers have a green edge. "Not confirmed" marks a platform or node that is inferred and needs a manual check.
+2. **Transmission providers**: each operator and utility with its OASIS platform (OATI webSmartOASIS, an RTO's own OASIS, "posts on the RTO's OASIS" for member TOs, or no FERC OASIS for ERCOT and Canadian operators), the OASIS node code, the posting types monitored, notes and a link. OATI-hosted providers have a green edge. The table also lists OATI providers that have no documents in the Feed (for example Associated Electric, Georgia Transmission, MEAG, OVEC, FPL, JEA, Tri-State, Platte River, PNM, NorthWestern, Avista, Tacoma, SMUD, Versant Power, GridLiance, Minnesota Power, Champlain Hudson Power Express and the Newfoundland and Labrador System Operator); they sort by name after the tracked utilities in their group. Regional OATI sites (FRCC, VACAR, MAPP, wesTTrans) are listed last. Two nodes on OATI's home page (MESA, NSSO) are listed as "Unidentified" because their owner couldn't be found. "Not confirmed" marks a platform or node that is inferred and needs a manual check.
 
 The **Posting type** menu filters providers to those carrying a posting type. **Export CSV** saves `oasis-monitoring-YYYY-MM-DD.csv`. The legend links to the Feed filtered to the OASIS topic, which includes FERC Orders 676-K (NAESB WEQ v004, OASIS changes implemented 2026-08-27), 881, 890 and 2023.
 
@@ -423,13 +425,14 @@ Backup format:
 ## Navigation, layout and accessibility
 
 - **Shareable views:** each view has its own address (`#feed`, `#emt`, `#loads`, `#oasis`, `#upcoming`, `#projects`, `#digest`), so you can bookmark or share a link straight to a view. Unknown addresses open the Feed.
+- **Feed filters in the address:** the feed's filters, search and sort are kept in the address (e.g. `#feed?source=PJM&cat=EMT+Guideline`), so reloading keeps them and a copied link opens the same results.
 - **Remembered tab:** the last view you used is reopened next time (stored in the browser as `iw-view`).
 - **Sticky tabs:** the tab bar stays at the top while you scroll; switching tabs scrolls back to the top of the view, and the active tab is kept in view on narrow screens.
-- **Filter rail:** on wide screens the rail stays visible and scrolls on its own. Operator groups are collapsible, and **Find a source** filters the operator list. On phones the rail collapses into a **Filters** panel whose summary shows the active filters.
+- **Filter rail:** on wide screens the rail stays visible and scrolls on its own. Operator groups are collapsible, and **Find a source** filters the operator list. On phones the rail collapses into a **Filters** panel whose summary shows how many filters are active; picking a source folds the panel and scrolls to the results. Widening the window brings the rail back.
 - **Feed paging and density:** the feed shows 40 cards at a time with **Show more** and **Show all**; the **Compact** density setting hides summaries and stages for faster scanning.
 - **Tables:** the EMT, Large loads and OASIS tables scroll inside their own box with a sticky header row and first column, and each has a filter box above it that narrows the rows.
 - **Back to top:** a button appears after you scroll down.
-- **Phone friendly:** works at phone width. The tab bar, summary counters and tables scroll sideways inside themselves, without making the page scroll.
+- **Phone friendly:** works at phone width, with a shorter header so the first documents show on the first screen. The tab bar, summary counters and tables scroll sideways inside themselves, without making the page scroll.
 - **Feedback:** short confirmation messages appear at the bottom of the screen (e.g. "Review saved", "Project added").
 - **Accessibility:** form fields have labels (some visible only to screen readers), the current tab is marked for assistive technology, and status messages are announced politely.
 - **Safety:** all text from data sources is escaped before display, and only `http`/`https` links are rendered as links.
@@ -444,10 +447,14 @@ Backup format:
 | `styles.css` | All styling (dark theme, layout, responsive rules) |
 | `app.js` | All behaviour: data loading, rendering, filters, reviews, projects, exports, browser storage |
 | `data.js` | The bundled snapshot (`window.IW_SNAPSHOT`) used whenever the live data store isn't available |
-| `interconnection-watch.zip` | The four files above, in an `interconnection-watch/` folder, for uploading |
+| `interconnection-watch.zip` | The four files above, in an `interconnection-watch/` folder, for uploading (local copy only, not in the GitHub repo) |
 | `README.md` | This file |
+| `data/updates.json` | Documents found by the weekly check, `{ meta, updates }`. The page adds these to the snapshot |
+| `scripts/check-updates.mjs` | The weekly research job (Node, Anthropic SDK, web search tool) |
+| `.github/workflows/check-updates.yml` | Runs the job every Monday and commits `data/updates.json` |
+| `package.json`, `package-lock.json` | The job's one dependency, `@anthropic-ai/sdk` |
 
-There is no build step and no dependencies. The only external resource is Google Fonts (Archivo, Public Sans, IBM Plex Mono).
+The page has no build step and no dependencies. The only external resource is Google Fonts (Archivo, Public Sans, IBM Plex Mono).
 
 ---
 
@@ -467,7 +474,7 @@ The snapshot in `data.js` and the claude.ai data store share the same collection
 | `effectiveDate`, `effectiveNote` | When it took effect, and context |
 | `detectedAt`, `lastVerified` | Date added to the tracker; date the link was last verified |
 | `linkStatus` | `ok`, `broken`, `moved` or `unchecked` |
-| `isRecentChange` | Activity in the trailing 12 months |
+| `isRecentChange` | Activity in the trailing 12 months. Used only for documents with no publication, effective or revision date; otherwise the page works it out from those dates |
 | `lowConfidence` | Effective date not confirmed |
 | `steps` | Procedure stages (list of text) |
 | `revisions` | List of `{rev, date, note}` |
@@ -475,7 +482,7 @@ The snapshot in `data.js` and the claude.ai data store share the same collection
 ### Other collections
 
 - **`loadMatrix`**: one row per operator or utility. Fields: `entity`, `threshold`, `process`, `timeline`, `technical`, `modeling`, `commercial`, `status`, `primaryDoc`, `primaryUrl`, `effectiveDate`, `confidence`, `notes`.
-- **`oasis`**: one row per transmission provider. Fields: `entity`, `platform`, `node`, `url`, `postings` (list of posting-type keys: `oatt`, `bp`, `atc`, `atcid`, `tsr`, `curtail`, `outage`, `aar`, `sis`, `giq`, `gimetrics`, `heatmap`, `planning`, `soc`, `ancillary`, `nits`, `redispatch`, `waiver`), `notes`, `confidence`. The posting-type catalogue itself is in `app.js` (`OASIS_CATALOG`).
+- **`oasis`**: one row per transmission provider. Fields: `entity`, `platform`, `node`, `url`, `postings` (list of posting-type keys: `oatt`, `bp`, `atc`, `atcid`, `tsr`, `curtail`, `outage`, `aar`, `sis`, `giq`, `gimetrics`, `heatmap`, `planning`, `soc`, `ancillary`, `nits`, `redispatch`, `waiver`), `notes`, `confidence`, and for providers that aren't Feed sources, `name` (full name) and `group` (`util`, `to`, `ca`, or `regional` for regional sites, used for sorting). On the live dashboard, bundled rows whose `id` isn't in the live `oasis` collection are still shown. The posting-type catalogue itself is in `app.js` (`OASIS_CATALOG`).
 - **`emtMatrix`**: one row per operator. Fields: `entity`, `tool`, `whenDue`, `applicability`, `tests`, `psseBenchmark`, `ieee2800`, `rideThrough`, `primaryDoc`, `primaryUrl`, `effectiveDate`, `confidence`, `notes`.
 - **`milestones`**: fields `id`, `entity`, `date`, `label`, `detail`, `url`, `confidence` (`low` marks it unconfirmed).
 - **`digests`**:
@@ -494,7 +501,7 @@ The bundled snapshot (generated 2026-10-30, with large-load, utility and OASIS a
 - 244 documents
 - 19 EMT comparison rows
 - 30 large-load comparison rows
-- 56 OASIS provider rows
+- 92 OASIS provider rows (36 OATI providers and regional sites added 2026-12-07)
 - 38 milestones
 - 1 digest
 
@@ -510,6 +517,30 @@ Upload the four files (or unzip `interconnection-watch.zip`) as the site root. N
 
 To refresh the documents on a static host, replace `data.js` with a newer snapshot.
 
+### GitHub Pages with the weekly check
+
+The GitHub repo adds a weekly research job, so new documents reach the static site without anyone replacing `data.js`.
+
+How it works:
+1. Every Monday at 08:00 IST (02:30 UTC), `.github/workflows/check-updates.yml` runs `npm run check`.
+2. `scripts/check-updates.mjs` splits its operators into three groups and asks the Claude API, with the web search tool, for new or revised documents in each group.
+3. New findings are added to `data/updates.json` (duplicates are skipped by URL, then title), and entries older than about 12 months lose their "recent" flag.
+4. The workflow commits `data/updates.json` if it changed. That push redeploys GitHub Pages, and the page picks the new documents up on its next load.
+
+If a group's research fails, its error is printed in the run log and shown as a warning on the run's summary page. If every group fails, the run is marked failed (so GitHub emails the repo owner), `data/updates.json` is left unchanged, and the page's **Last checked** chip turns stale after 9 days. The usual cause is a missing or invalid `ANTHROPIC_API_KEY` secret.
+
+One-time setup:
+1. **API key:** Settings → Secrets and variables → Actions → New repository secret. Name it `ANTHROPIC_API_KEY`.
+2. **Model (optional):** to use a model other than the script's default, add a repository **variable** (not a secret) named `CHECK_MODEL`.
+3. **Pages:** Settings → Pages → Source "Deploy from a branch" → `main`, `/ (root)`.
+4. **First run:** Actions → "Check interconnection updates" → Run workflow. If it fails, check the secret's name and the key first.
+
+To change the schedule, edit the cron line in the workflow (cron times are UTC).
+
+To preview locally, run `npm run serve` (or `python -m http.server`) in the repo and open the printed address. Opening `index.html` straight from disk works, but browsers block the `data/updates.json` request there, so only the snapshot is shown.
+
+To run the job locally before pushing a prompt change: `npm install`, set `ANTHROPIC_API_KEY`, then `npm run check`. It edits `data/updates.json` in place, so review the diff before committing.
+
 ### claude.ai
 
 The live dashboard is a claude.ai artifact that declares these capabilities:
@@ -520,7 +551,7 @@ The live dashboard is a claude.ai artifact that declares these capabilities:
 - **`downloads`**
 - **`user`**, with the `profile` scope
 
-The weekly check that refreshes the data runs separately on a schedule. Its code is not in this folder.
+The weekly check that refreshes the claude.ai data runs separately on a schedule. Its code is not in this folder. The GitHub job above feeds only the static site.
 
 ---
 
@@ -528,13 +559,14 @@ The weekly check that refreshes the data runs separately on a schedule. Its code
 
 - **Static hosting:**
   - Projects and reviews aren't shared between people or devices, and clearing browser data erases them unless you have a backup.
-  - Owner assignment isn't available.
-  - Documents only change when `data.js` is replaced.
+  - Owner assignment and "Assigned to me" aren't available.
+  - Documents change when `data.js` is replaced, or when the weekly GitHub check adds to `data/updates.json`.
+  - The GitHub check covers only the 11 grid operators (PJM, MISO, SPP, ERCOT, CAISO, NYISO, ISO-NE, IESO, AESO, HQ, BCH), not the other 48 sources. It only adds documents: it doesn't update the EMT, large-load or OASIS comparisons, milestones, digests, effective dates or link status.
 - **Link status:** about 60 documents were opened and checked on 2026-11-25 (titles, revisions, dates and summaries corrected; low-confidence flags cleared where confirmed). The rest are still "unchecked". The SaskPower 345 kV generation document link is broken and has been replaced by the current Generation Interconnection Requirements.
 - **Distribution-only documents:** the MidAmerican (TRIMECS), LG&E-KU (IR-DG-001), Santee Cooper, ATCO and PacifiCorp Policy 138 entries are distribution-level requirements; their transmission-level equivalents were not found publicly. These are flagged in their summaries and become scoping questions on projects.
 - **Missing links:** 10 documents in the snapshot have no public link (e.g. some ISO-NE and NYISO tariff attachments).
 - **Owner checklist items:** the owner's "Review facility interconnection requirements" item is still added for every technology, including Synchronous projects; the owner's EMT items are now limited to IBR generation.
-- **OASIS platforms:** confirmed on OATI webSmartOASIS for MISO, ISO-NE (ISNE), Hydro-Québec (HQT), BC Hydro, Duke (DUK/CPL), Southern (SOCO), APS (AZPS), ATC, Puget Sound Energy (PSEI), Tucson Electric (TEPC), Portland General (PGE) and (from screenshots) BPA. Rows marked "Not confirmed" (e.g. TVA, NV Energy, Xcel, NYISO, PacifiCorp and several newer utilities) need a manual check; OATI OASIS pages often block automated link checks.
+- **OASIS platforms:** checked against documents hosted on each OATI node on 2026-12-07. Confirmed on OATI webSmartOASIS (high confidence): MISO, ISO-NE (ISNE), Hydro-Québec (HQT), BC Hydro, Duke (DUK/CPL/FPC), Southern (SOCO), APS (AZPS), ATC, Puget Sound Energy (PSEI), Tucson Electric (TEPC), Portland General (PGE), TVA, NV Energy (NEVP), PacifiCorp (PPW), Idaho Power (IPCO), SRP, El Paso Electric (EPE), LG&E/KU (LGEE), Santee Cooper (SC), Manitoba Hydro (MHEB), SaskPower (SPC), Big Rivers (BREC), Minnesota Power (MP), GridLiance (SMCN), Versant Power (MPSC) and the other added providers marked high. BPA (from screenshots) is medium. Medium also covers nodes that are listed on OATI's home page or in MISO's ATC document but where nothing posted on them was checked (EKPC, DLCO, GLHB), nodes whose newest documents are years old (GMP, OUCT, UNST, CBPC, the MAPP site), Smoky Mountain Transmission (node confirmed, owner inferred) and Champlain Hudson (limited-purpose OASIS described in a NYISO filing). Low ("Not confirmed"): APGI, SIKE (probably Sikeston BMU) and the unidentified MESA and NSSO nodes. NYISO runs its own OASIS at oasis.nyiso.com, not on OATI. OATI OASIS pages often block automated link checks, and this computer couldn't open oasis.oati.com at all (untrusted certificate), so the check used search results for documents on each node.
 - **Utilities without public requirements found yet:** transmission-level FAC-001 requirements for Ameren, NV Energy, PacifiCorp, CenterPoint were not located (PacifiCorp's Policy 139 for 46 kV and above is referenced but not public); their entries hold the best available public pages.
-- **Stale "Next check" chip:** if the scheduled check stops running, the chip keeps showing the old date; it is not flagged as overdue.
+- **Missed checks:** if the last run is more than 9 days old, the **Last checked** chip is marked stale, and **Next check** falls back to "Mondays, IST" rather than showing a date that has passed.
 - **Not a substitute for the operator's documents:** the dashboard tells you which documents and requirements apply and what to ask. Design to the documents themselves (current revision confirmed with the operator), and use the operator's own model templates and checklists, such as PJM's PSCAD Model Requirements Checklist.

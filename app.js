@@ -119,11 +119,11 @@
   /* ---------------- state ---------------- */
   const S = {
     docs:[], matrix:[], loads:[], oasis:[], milestones:[], digests:[], reviews:{}, projects:[], meta:null,
-    view:'feed', region:'ALL', entity:null, cats:new Set(), topics:new Set(), q:'', sort:'effective', status:'ALL',
+    view:'feed', region:'ALL', entity:null, cats:new Set(), topics:new Set(), q:'', sort:'effective', status:'ALL', recentOnly:false,
     matrixMode:'glance', loadsMode:'glance', oasisPost:'', upDays:180, upEntity:'',
     emtFind:'', loadsFind:'', oasisFind:'',
     density:'full', feedLimit:40, feedKey:'', sourceFind:'', groupsClosed:new Set(),
-    live:false, fallback:false, local:null, canWrite:false, meId:null,
+    live:false, fallback:false, local:null, canWrite:false, meId:null, weekly:null,
     db:null, user:null, downloads:null,
     openReview:new Set(), openHist:new Set(), drafts:{}, ownerHits:{},
     editingProject:null, confirmDelete:null, names:{}, openProj:new Set(),
@@ -183,7 +183,18 @@
     if(n > 0) return n < 60 ? `in ${n} days` : `in ${Math.round(n/30.4)} months`;
     const a = -n; return a < 60 ? `${a} days ago` : `${Math.round(a/30.4)} months ago`;
   }
-  const monthLabel = s => { const d = toDate(s); return d ? d.toLocaleString('en-US', {month:'long', year:'numeric'}) : 'Undated'; };
+  // the date a document applies from: its effective date, else its publication date ('' when it has neither)
+  const docDate = d => known(d.effectiveDate) ? String(d.effectiveDate) : known(d.date) ? String(d.date) : '';
+  // newest first, undated last (an empty string would otherwise sort as the oldest, and 'unknown' as the newest)
+  const byDocDateDesc = (a, b) => { const x = docDate(a), y = docDate(b); return !x - !y || y.localeCompare(x); };
+  // "Recent": published, revised or taking effect within the trailing 12 months (or later). Worked out from the
+  // dates so it ages out on its own; the stored isRecentChange flag is used only for a document with no dates at all.
+  function isRecent(d){
+    const dates = [d.date, d.effectiveDate].concat((Array.isArray(d.revisions) ? d.revisions : []).map(r => r && r.date)).filter(known);
+    const n = dates.map(daysUntil).filter(v => v != null);
+    return n.length ? n.some(v => v >= -365) : !!d.isRecentChange;
+  }
+  const monthLabel = s =>{ const d = toDate(s); return d ? d.toLocaleString('en-US', {month:'long', year:'numeric'}) : 'Undated'; };
   const entityName = c => ENTITY[c] ? ENTITY[c].name : c;
   function catClass(cat){
     if(cat === 'EMT Guideline') return 'cat-emt';
@@ -222,7 +233,7 @@
   let raf = 0, feedDeferred = false;
   function scheduleRender(){ if(raf) return; raf = requestAnimationFrame(() => { raf = 0; renderAll(); }); }
   function renderAll(){
-    renderMeta(); renderStats(); renderTabs();
+    renderMeta(); renderStats(); renderTabs(); renderStatusOptions();
     if(S.view === 'feed'){
       const ae = document.activeElement;
       if(ae && $('feedList').contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)){ feedDeferred = true; }
@@ -240,14 +251,28 @@
   function renderMeta(){
     const m = S.meta;
     $('runVal').textContent = m && m.lastRun ? m.lastRun : 'not yet run';
-    $('runChip').classList.toggle('stale', !(m && m.lastRun));
-    $('nextVal').textContent = m && m.nextRun ? m.nextRun : 'Mondays, IST';
+    // the check runs weekly, so a last run more than 9 days old means at least one run was missed
+    const age = m && m.lastRun ? daysUntil(m.lastRun) : null;
+    const stale = age == null || age < -9, w = S.weekly;
+    $('runChip').classList.toggle('stale', stale);
+    // the GitHub check's own problems show on the chip rather than in a page-wide notice
+    $('runChip').classList.toggle('partial', !stale && !!(w && w.problem));
+    $('runChip').title = age != null && age < -9 ? 'The weekly check has not run for over a week.'
+      : w && w.problem ? `The last check was incomplete. ${w.problem}`
+      : w ? `Documents come from the snapshot bundled with this site plus the weekly GitHub check${w.added ? ` (${w.added} new)` : ''}.` : '';
+    $('nextVal').textContent = m && m.nextRun && daysUntil(m.nextRun) >= 0 ? m.nextRun : 'Mondays, IST';
+  }
+  // "Assigned to me" needs a signed-in viewer; without one (e.g. a static host) it would always show nothing
+  function renderStatusOptions(){
+    const mine = $('statusSel').querySelector('option[value="mine"]'); if(!mine) return;
+    mine.hidden = mine.disabled = !S.meId;
+    if(!S.meId && S.status === 'mine'){ S.status = 'ALL'; $('statusSel').value = 'ALL'; }
   }
   function renderStats(){
     const c = counts();
     $('statSources').textContent = ENTITIES.length;
     $('statTotal').textContent = S.docs.length;
-    $('statNew').textContent = S.docs.filter(d => d.isRecentChange).length;
+    $('statNew').textContent = S.docs.filter(isRecent).length;
     $('statEmt').textContent = S.docs.filter(d => d.category === 'EMT Guideline').length;
     $('statLoad').textContent = S.docs.filter(isLoadDoc).length;
     $('statSoon').textContent = c.up;
@@ -296,13 +321,83 @@
       : '<div class="muted" style="font-size:12px">No categories yet</div>';
   }
 
+  /* ---------------- feed filters: chips, clearing, address bar ---------------- */
+  // every active feed filter, with a key clearFilter() understands
+  function activeFilters(){
+    const f = [];
+    if(S.recentOnly) f.push({k:'recent', label:'Changed in 12 mo'});
+    if(S.region !== 'ALL') f.push({k:'region', label:REGION_LABEL[S.region] || S.region});
+    if(S.entity) f.push({k:'entity', label:entityName(S.entity)});
+    S.topics.forEach(t => { const T = TOPICS.find(x => x.key === t); f.push({k:'topic:' + t, label:T ? T.label : t}); });
+    S.cats.forEach(c => f.push({k:'cat:' + c, label:c}));
+    if(S.status !== 'ALL'){ const o = $('statusSel').querySelector(`option[value="${S.status}"]`); f.push({k:'status', label:o ? o.textContent : S.status}); }
+    if(S.q.trim()) f.push({k:'q', label:`“${S.q.trim()}”`});
+    return f;
+  }
+  function clearFilter(k){
+    if(k === 'recent') S.recentOnly = false;
+    else if(k === 'region') S.region = 'ALL';
+    else if(k === 'entity') S.entity = null;
+    else if(k === 'status') S.status = 'ALL';
+    else if(k === 'q'){ S.q = ''; clearTimeout(qTimer); }
+    else if(k.startsWith('topic:')) S.topics.delete(k.slice(6));
+    else if(k.startsWith('cat:')) S.cats.delete(k.slice(4));
+  }
+  function clearAllFilters(){
+    S.recentOnly = false; S.region = 'ALL'; S.entity = null; S.cats.clear(); S.topics.clear(); S.status = 'ALL'; S.q = ''; clearTimeout(qTimer);
+  }
+  // put the controls in step with S after filters change from elsewhere (chips, counters, the address bar)
+  function syncFeedControls(){
+    document.querySelectorAll('#regionSeg button').forEach(x => x.classList.toggle('active', x.dataset.region === S.region));
+    if($('q').value !== S.q) $('q').value = S.q;
+    $('sortSel').value = S.sort; $('statusSel').value = S.status;
+  }
+  function refreshFeed(){ syncFeedControls(); renderRail(); renderFeed(); }
+  // the feed's filters live in the address bar (#feed?source=PJM&q=…), so a reload or a shared link keeps them
+  const SORTS = ['effective','published','added','entity'], STATUSES = ['unreviewed','new','reviewed','action','mine','broken'];
+  function feedHash(){
+    const p = new URLSearchParams();
+    if(S.recentOnly) p.set('recent', '1');
+    if(S.region !== 'ALL') p.set('region', S.region);
+    if(S.entity) p.set('source', S.entity);
+    if(S.topics.size) p.set('topic', [...S.topics].join('|'));
+    if(S.cats.size) p.set('cat', [...S.cats].join('|'));
+    if(S.status !== 'ALL') p.set('status', S.status);
+    if(S.sort !== 'effective') p.set('sort', S.sort);
+    if(S.q.trim()) p.set('q', S.q.trim());
+    const qs = p.toString();
+    return '#feed' + (qs ? '?' + qs : '');
+  }
+  function syncUrl(){
+    if(S.view !== 'feed') return;
+    const h = feedHash();
+    if(location.hash !== h){ try{ history.replaceState(history.state, '', h); }catch(e){} }
+  }
+  function applyFeedParams(qs){
+    const p = new URLSearchParams(qs);
+    clearAllFilters();
+    const r = p.get('region'); if(['US','CA','NA'].includes(r)) S.region = r;
+    const s = p.get('source'); if(s && ENTITY[s]) S.entity = s;
+    (p.get('topic') || '').split('|').filter(t => TOPICS.some(x => x.key === t)).forEach(t => S.topics.add(t));
+    (p.get('cat') || '').split('|').filter(Boolean).forEach(c => S.cats.add(c));
+    S.q = p.get('q') || '';
+    S.sort = SORTS.includes(p.get('sort')) ? p.get('sort') : 'effective';
+    S.status = STATUSES.includes(p.get('status')) ? p.get('status') : 'ALL';
+    S.recentOnly = p.get('recent') === '1';
+  }
+  // "#feed?source=PJM" → ['feed', 'source=PJM']
+  function splitHash(h){ h = String(h || '').replace(/^#/, ''); const i = h.indexOf('?'); return i < 0 ? [h, null] : [h.slice(0, i), h.slice(i + 1)]; }
+  function goView(v){ if(splitHash(location.hash)[0] === v) setView(v); else location.hash = v; }
+  function renderStatPress(){
+    const press = (k, on) => { const b = document.querySelector(`.stats [data-stat="${k}"]`); if(b) b.setAttribute('aria-pressed', String(!!on && S.view === 'feed')); };
+    press('recent', S.recentOnly);
+    press('emt', S.cats.size === 1 && S.cats.has('EMT Guideline'));
+    press('load', S.topics.size === 1 && S.topics.has('load'));
+    press('action', S.status === 'action');
+  }
   function updateFilterSummary(){
-    const bits = [];
-    if(S.region !== 'ALL') bits.push(REGION_LABEL[S.region] || S.region);
-    if(S.entity) bits.push(S.entity);
-    if(S.topics.size) bits.push(TOPICS.filter(t => S.topics.has(t.key)).map(t => t.label.split(' ')[0]).join('/'));
-    if(S.cats.size) bits.push(S.cats.size + (S.cats.size === 1 ? ' category' : ' categories'));
-    const el = $('filterSummary'); if(el) el.textContent = bits.length ? '· ' + bits.join(' · ') : '· none';
+    const n = activeFilters().length;
+    const el = $('filterSummary'); if(el) el.textContent = n ? `· ${n} active` : '· none';
   }
   function filteredDocs(){
     const q = S.q.trim().toLowerCase();
@@ -310,6 +405,7 @@
       if(S.region !== 'ALL' && (ENTITY[d.entity] ? ENTITY[d.entity].region : d.region) !== S.region) return false;
       if(S.entity && d.entity !== S.entity) return false;
       if(S.cats.size && !S.cats.has(d.category)) return false;
+      if(S.recentOnly && !isRecent(d)) return false;
       if(S.topics.size && !TOPICS.some(t => S.topics.has(t.key) && t.test(d))) return false;
       const st = statusOf(d.id);
       if(S.status === 'unreviewed' && st !== 'none') return false;
@@ -377,7 +473,7 @@
   }
 
   function cardHtml(d){
-    const isNew = !!d.isRecentChange, isEmt = d.category === 'EMT Guideline';
+    const isNew = isRecent(d), isEmt = d.category === 'EMT Guideline';
     const url = safeUrl(d.url), title = esc(d.title || 'Untitled document');
     const steps = Array.isArray(d.steps) ? d.steps.filter(Boolean) : [];
     const revs = Array.isArray(d.revisions) ? d.revisions.filter(r => r && (r.rev || r.note)) : [];
@@ -420,18 +516,24 @@
 
   function renderFeed(){
     feedDeferred = false;
-    updateFilterSummary();
+    updateFilterSummary(); renderStatPress(); syncUrl();
     const docs = filteredDocs();
-    $('resultLine').textContent = `Showing ${docs.length} of ${S.docs.length} documents` + (S.entity ? ` · ${entityName(S.entity)}` : '') + (S.topics.size ? ` · ${TOPICS.filter(t => S.topics.has(t.key)).map(t => t.label).join(' or ')}` : '') + (S.q ? ` · matching “${S.q}”` : '');
+    const af = activeFilters();
+    $('activeFilters').hidden = !af.length;
+    $('activeFilters').innerHTML = af.map(x => `<button type="button" class="fchip" data-clear="${esc(x.k)}" aria-label="Remove filter: ${esc(x.label)}">${esc(x.label)}<span class="x" aria-hidden="true">×</span></button>`).join('')
+      + (af.length > 1 ? '<button type="button" class="linkish" data-clear="all">Clear all</button>' : '');
+    $('resultLine').textContent = `Showing ${docs.length} of ${S.docs.length} documents`;
     const feed = $('feedList');
     if(!docs.length){
-      feed.innerHTML = `<div class="empty">${S.docs.length ? 'Nothing matches these filters. Clear the search or pick another operator.' : 'Documents appear here once the first check has run.'}</div>`;
+      feed.innerHTML = S.docs.length
+        ? `<div class="empty">Nothing matches these filters.<br><button type="button" class="btn" data-act="clear-filters">Clear filters</button></div>`
+        : '<div class="empty">Documents appear here once the first check has run.</div>';
       return;
     }
     // reset paging whenever the filters change; long lists render in pages so the page stays fast to scroll
-    const key = JSON.stringify([S.region, S.entity, [...S.cats], [...S.topics], S.q, S.sort, S.status]);
+    const key = JSON.stringify([S.region, S.entity, [...S.cats], [...S.topics], S.q, S.sort, S.status, S.recentOnly]);
     if(key !== S.feedKey){ S.feedKey = key; S.feedLimit = 40; }
-    const recent = docs.filter(d => d.isRecentChange), base = docs.filter(d => !d.isRecentChange);
+    const recent = docs.filter(isRecent), base = docs.filter(d => !isRecent(d));
     let left = S.feedLimit, html = '';
     const take = list => { const n = Math.max(0, Math.min(list.length, left)); left -= n; return list.slice(0, n); };
     const r = take(recent), b = take(base);
@@ -549,10 +651,16 @@
   }
 
   /* ---------------- OASIS monitoring ---------------- */
+  function withBundled(live, bundled){
+    const have = new Set(live.map(r => r.id));
+    return live.concat((bundled || []).filter(r => !have.has(r.id)));
+  }
   function sortedOasis(){
     const order = ENTITIES.map(e => e.code);
-    const rank = r => { const e = ENTITY[r.entity]; const g = e ? GROUPS.findIndex(x => x.key === e.group) : 9; return g * 100 + (order.indexOf(r.entity) + 1 || 99); };
-    return S.oasis.slice().sort((a,b) => rank(a) - rank(b));
+    // providers tracked only on this tab (no feed entity) carry their own group and sort by name after the tracked ones
+    const rank = r => { const e = ENTITY[r.entity]; const g = GROUPS.findIndex(x => x.key === (e ? e.group : r.group)); return (g < 0 ? 9 : g) * 100 + (order.indexOf(r.entity) + 1 || 99); };
+    const name = r => r.name || entityName(r.entity);
+    return S.oasis.slice().sort((a,b) => rank(a) - rank(b) || name(a).localeCompare(name(b)));
   }
   function renderOasis(){
     const rows = sortedOasis();
@@ -565,7 +673,7 @@
     const shown = rows.filter(r => (!S.oasisPost || covers(r, S.oasisPost)) && rowMatch(r, S.oasisFind));
     const link = r => safeUrl(r.url) ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">Open</a>` : '<span class="muted">—</span>';
     $('oasisProviders').innerHTML = !shown.length ? '<div class="empty">No provider posts this type.</div>' : `<div class="table-wrap"><table class="matrix full"><thead><tr><th scope="col">Provider</th><th scope="col">Platform</th><th scope="col">Node</th><th scope="col">Postings monitored</th><th scope="col">Notes</th><th scope="col">Link</th></tr></thead><tbody>` +
-      shown.map(r => `<tr class="${/OATI/i.test(r.platform || '') ? 'oati-row' : ''} ${r.confidence === 'low' ? 'lowconf' : ''}"><th scope="row">${esc(r.entity)}<span class="sub">${esc(entityName(r.entity))}</span></th>
+      shown.map(r => `<tr class="${/OATI/i.test(r.platform || '') ? 'oati-row' : ''} ${r.confidence === 'low' ? 'lowconf' : ''}"><th scope="row">${esc(r.entity)}<span class="sub">${esc(r.name || entityName(r.entity))}</span></th>
         <td>${esc(r.platform)}${r.confidence === 'low' ? '<span class="cell-sub">Not confirmed</span>' : ''}</td><td class="mono">${esc(r.node || '—')}</td>
         <td>${(r.postings || []).length ? `<div class="chips">${r.postings.map(k => `<span class="tag ${k === S.oasisPost ? 'cat-oasis' : 'region'}">${esc(OASIS_LABEL[k] || k)}</span>`).join('')}</div>` : '<span class="muted">None</span>'}</td>
         <td>${esc(r.notes || '')}</td><td>${link(r)}</td></tr>`).join('') + '</tbody></table></div>';
@@ -653,7 +761,7 @@
       return BOD_CATS.includes(d.category);
     };
     const pick = code => S.docs.filter(d => d.entity === code && want(d))
-      .sort((a,b) => BOD_CATS.indexOf(a.category) - BOD_CATS.indexOf(b.category) || String(b.effectiveDate !== 'unknown' ? b.effectiveDate : b.date || '').localeCompare(String(a.effectiveDate !== 'unknown' ? a.effectiveDate : a.date || '')));
+      .sort((a,b) => BOD_CATS.indexOf(a.category) - BOD_CATS.indexOf(b.category) || byDocDateDesc(a, b));
     const CAP = {'Interconnection Procedure':4, 'EMT Guideline':3, 'Study Guideline':2, 'Load Interconnection':3, 'Tariff Filing':2, 'Reliability Standard':1};
     const out = [];
     [p.entity, p.to].filter(Boolean).forEach(code => { const n = {}; pick(code).forEach(d => { n[d.category] = (n[d.category] || 0) + 1; if(n[d.category] <= CAP[d.category]) out.push(d); }); });
@@ -680,15 +788,15 @@
       if(p.to && !S.docs.some(d => d.entity === p.to && d.category === 'EMT Guideline')) qs.push({key:'q-to-emt', t:`Ask ${entityName(p.to)} whether it has model requirements beyond ${p.entity}'s.`, why:'No TO model document tracked.'});
     }
     if(p.to && !S.docs.some(d => d.entity === p.to && d.category === 'Interconnection Procedure')) qs.push({key:'q-to-fir', t:`Request ${entityName(p.to)}'s facility interconnection requirements (current revision).`, why:'Not found publicly.'});
-    projectBasis(p).filter(d => d.lowConfidence || ((!d.effectiveDate || d.effectiveDate === 'unknown') && (!d.date || d.date === 'unknown')))
+    projectBasis(p).filter(d => d.lowConfidence || !docDate(d))
       .forEach(d => qs.push({key:'q-rev-'+d.id, t:`Confirm the current revision and effective date of "${d.title}".`, why:d.lowConfidence ? 'Low confidence in tracked details.' : 'No date found on the document.'}));
     return qs;
   }
   function exportProject(p){
-    const done = p.checks || {}, bod = p.bod || {}, ans = p.answered || {};
+    const done = projField(p, 'checks'), bod = projField(p, 'bod'), ans = projField(p, 'answered');
     const rows = [];
     projectChecklist(p).forEach(c => rows.push({sec:'Requirement', item:c.t, src:c.src, status:done[c.key] ? 'Done' : 'Open', date:'', url:''}));
-    projectBasis(p).forEach(d => rows.push({sec:'Basis of design', item:d.title, src:`${d.entity} · ${d.category}`, status:bod[d.id] ? 'Revision confirmed' : 'Not confirmed', date:d.effectiveDate && d.effectiveDate !== 'unknown' ? d.effectiveDate : d.date || '', url:safeUrl(d.url) || ''}));
+    projectBasis(p).forEach(d => rows.push({sec:'Basis of design', item:d.title, src:`${d.entity} · ${d.category}`, status:bod[d.id] ? 'Revision confirmed' : 'Not confirmed', date:docDate(d), url:safeUrl(d.url) || ''}));
     projectQuestions(p).forEach(q => rows.push({sec:'Scoping question', item:q.t, src:q.why, status:ans[q.key] ? 'Answered' : 'Open', date:'', url:''}));
     projectDates(p).forEach(i => rows.push({sec:'Date', item:i.label, src:i.entity, status:'', date:i.date, url:safeUrl(i.url) || ''}));
     const slug = String(p.name || 'project').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'project';
@@ -713,12 +821,14 @@
     $('localBackup').hidden = !S.local;
     const box = $('projectList');
     if(!S.projects.length){
-      box.innerHTML = `<div class="empty">No projects yet. Add one on the right to get a requirements checklist and the dates that affect it.</div>`;
+      box.innerHTML = S.fallback
+        ? `<div class="empty">Projects can't be shown right now because the live data store couldn't be reached. They haven't been deleted. Reload the page to try again.</div>`
+        : `<div class="empty">No projects yet. Add one on the right to get a requirements checklist and the dates that affect it.</div>`;
       return;
     }
     const list = S.projects.slice().sort((a,b) => String(a.name || '').localeCompare(String(b.name || '')));
     box.innerHTML = '<div class="cards">' + list.map(p => {
-      const checks = projectChecklist(p), done = p.checks || {};
+      const checks = projectChecklist(p), done = projField(p, 'checks');
       const noChecks = p.tech === 'Large load'
         ? 'No checklist items: the large-load comparison has no row for this operator yet.'
         : !IBR_TECH.has(p.tech)
@@ -755,9 +865,9 @@
           </div>
         </div>
         ${(() => {
-          const basis = projectBasis(p), bod = p.bod || {}, qs = projectQuestions(p), ans = p.answered || {};
+          const basis = projectBasis(p), bod = projField(p, 'bod'), qs = projectQuestions(p), ans = projField(p, 'answered');
           const nB = basis.filter(d => bod[d.id]).length, nQ = qs.filter(q => ans[q.key]).length;
-          const bodRows = basis.map(d => { const u = safeUrl(d.url); const dt = d.effectiveDate && d.effectiveDate !== 'unknown' ? d.effectiveDate : (d.date && d.date !== 'unknown' ? d.date : '—');
+          const bodRows = basis.map(d => { const u = safeUrl(d.url); const dt = docDate(d) || '—';
             return `<li class="${bod[d.id] ? 'done' : ''}"><input type="checkbox" id="bd-${esc(p.id)}-${esc(d.id)}" data-bod="${esc(d.id)}" data-pid="${esc(p.id)}" ${bod[d.id] ? 'checked' : ''} ${dis} aria-label="Revision confirmed: ${esc(d.title)}">
               <span><span class="t">${u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(d.title)}</a>` : esc(d.title)}</span>
               <span class="src">${esc(d.entity)} · ${esc(d.category)} · <span class="mono">${esc(dt)}</span>${d.lowConfidence ? ' · <span class="lowconf">low confidence</span>' : ''}</span></span></li>`; }).join('');
@@ -787,7 +897,9 @@
   function renderDigest(){
     const m = S.meta || {};
     $('exportSnapshot').hidden = !(S.live && !S.local && !S.fallback);
-    $('digestNote').textContent = `The weekly check writes a digest here and emails it to the dashboard owner. ${m.schedule ? 'Schedule: ' + m.schedule + '.' : ''}`;
+    $('digestNote').textContent = S.local
+      ? 'These digests come from the snapshot bundled with this site. The weekly GitHub check adds new documents to the feed but doesn\'t write digests.'
+      : `The weekly check writes a digest here and emails it to the dashboard owner. ${m.schedule ? 'Schedule: ' + m.schedule + '.' : ''}`;
     const list = S.digests.slice().sort((a,b) => String(b.date || b.id).localeCompare(String(a.date || a.id)));
     if(!list.length){ $('digestList').innerHTML = '<div class="empty">The first digest appears after the next scheduled check.</div>'; return; }
     const li = x => { const u = safeUrl(x.url); const t = esc(x.title || x.label || ''); return `<li><span class="e">${esc(x.entity || '')}</span>${u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${t}</a>` : t}${x.change ? ` <span class="muted">· ${esc(x.change)}</span>` : ''}${x.date ? ` <span class="muted mono">${esc(x.date)}</span>` : ''}</li>`; };
@@ -935,7 +1047,24 @@
       const cur = tabs.querySelector('[aria-current="page"]'); if(cur && cur.scrollIntoView) cur.scrollIntoView({block:'nearest', inline:'nearest'});
     });
   }
-  window.addEventListener('hashchange', () => setView(location.hash.slice(1)));
+  // a hash with feed filters (a shared link, or back/forward) applies them; a bare "#feed" keeps the current ones
+  window.addEventListener('hashchange', () => {
+    const [v, qs] = splitHash(location.hash);
+    if(v === 'feed' && qs != null && qs !== splitHash(feedHash())[1]){ applyFeedParams(qs); syncFeedControls(); }
+    setView(v);
+  });
+
+  const narrowMQ = window.matchMedia ? window.matchMedia('(max-width:860px)') : null;
+  const isNarrow = () => !!(narrowMQ && narrowMQ.matches);
+  const smoothScroll = () => !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  // the filter panel folds away on narrow screens; widening the window must bring it back, as wide layouts have no toggle for it
+  if(narrowMQ){ const onWidth = () => { if(!narrowMQ.matches) $('railToggle').open = true; }; narrowMQ.addEventListener ? narrowMQ.addEventListener('change', onWidth) : narrowMQ.addListener(onWidth); }
+  // on a phone the results sit below a long filter panel: after picking a source, fold the panel and show the results
+  function showResults(){
+    if(!isNarrow()) return;
+    $('railToggle').open = false;
+    requestAnimationFrame(() => $('railToggle').scrollIntoView({block:'start', behavior:smoothScroll() ? 'smooth' : 'auto'}));
+  }
 
   $('regionSeg').addEventListener('click', e => {
     const b = e.target.closest('button'); if(!b) return;
@@ -947,6 +1076,45 @@
     const b = e.target.closest('[data-entity]'); if(!b) return;
     S.entity = S.entity === b.dataset.entity ? null : b.dataset.entity;
     renderRail(); renderFeed();
+    if(S.entity) showResults();
+  });
+  // active filter chips: remove one, or all
+  $('activeFilters').addEventListener('click', e => {
+    const b = e.target.closest('[data-clear]'); if(!b) return;
+    const k = b.dataset.clear, chips = [...$('activeFilters').querySelectorAll('[data-clear]')], i = chips.indexOf(b);
+    k === 'all' ? clearAllFilters() : clearFilter(k);
+    refreshFeed();
+    // keep keyboard focus in the chip row (the clicked chip is gone), or return it to the search box
+    const left = $('activeFilters').querySelectorAll('.fchip');
+    (left[Math.min(i, left.length - 1)] || $('q')).focus();
+  });
+  // summary counters: shortcuts into the feed or the upcoming dates
+  document.querySelector('.stats').addEventListener('click', e => {
+    const b = e.target.closest('[data-stat]'); if(!b) return;
+    const k = b.dataset.stat, on = b.getAttribute('aria-pressed') === 'true';
+    if(k === 'soon'){ S.upDays = 90; goView('upcoming'); return; }
+    if(k === 'all') clearAllFilters();
+    if(k === 'recent') S.recentOnly = !on;
+    if(k === 'emt'){ S.cats.clear(); if(!on) S.cats.add('EMT Guideline'); }
+    if(k === 'load'){ S.topics.clear(); if(!on) S.topics.add('load'); }
+    if(k === 'action') S.status = on ? 'ALL' : 'action';
+    syncFeedControls();
+    goView('feed');
+    if(k === 'sources'){ $('railToggle').open = true; requestAnimationFrame(() => { $('sourceFind').scrollIntoView({block:'center'}); $('sourceFind').focus({preventScroll:true}); }); }
+  });
+  // "/" jumps to the search box from anywhere; Esc in the box clears it
+  document.addEventListener('keydown', e => {
+    if(e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    if(t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
+    e.preventDefault();
+    const focusSearch = () => { $('q').focus(); $('q').select(); };
+    if(S.view === 'feed') focusSearch();
+    else { goView('feed'); setTimeout(focusSearch, 50); } // after the hash change has shown the feed
+  });
+  $('q').addEventListener('keydown', e => {
+    if(e.key !== 'Escape' || !$('q').value) return;
+    e.preventDefault(); $('q').value = ''; clearFilter('q'); renderFeed();
   });
   $('catList').addEventListener('change', e => {
     const c = e.target.getAttribute('data-cat'); if(!c) return;
@@ -962,7 +1130,7 @@
     const rows = filteredDocs();
     saveFile(`interconnection-watch-${todayStr()}.csv`, csv(rows, [
       ['Operator','entity'],['Category','category'],['Title','title'],['Effective date','effectiveDate'],['Effective note','effectiveNote'],
-      ['Published','date'],['Added','detectedAt'],['Last verified','lastVerified'],['Link status','linkStatus'],['Recent',d => d.isRecentChange ? 'yes' : ''],
+      ['Published','date'],['Added','detectedAt'],['Last verified','lastVerified'],['Link status','linkStatus'],['Recent',d => isRecent(d) ? 'yes' : ''],
       ['Review status',d => STATUS[statusOf(d.id)].label],['Owner',d => { const r = reviewOf(d.id); return r && r.ownerId ? (S.names[r.ownerId] || '') : ''; }],
       ['Notes',d => (reviewOf(d.id) || {}).notes || ''],['Stages','steps'],['Summary','summary'],['URL','url']]));
   });
@@ -988,7 +1156,7 @@
       ['Governing document','primaryDoc'],['Effective','effectiveDate'],['Confidence','confidence'],['Notes','notes'],['URL','primaryUrl']])));
   });
   $('exportOasis').addEventListener('click', () => {
-    saveFile(`oasis-monitoring-${todayStr()}.csv`, csv(sortedOasis(), [['Provider','entity'],['Name',r => entityName(r.entity)],['Platform','platform'],['Node','node'],
+    saveFile(`oasis-monitoring-${todayStr()}.csv`, csv(sortedOasis(), [['Provider','entity'],['Name',r => r.name || entityName(r.entity)],['Platform','platform'],['Node','node'],
       ['Postings monitored',r => (r.postings || []).map(k => OASIS_LABEL[k] || k)],['Confidence','confidence'],['Notes','notes'],['URL','url']]));
   });
   $('loadsMode').addEventListener('click', e => { const b = e.target.closest('button'); if(!b) return; S.loadsMode = b.dataset.mode; renderLoads(); });
@@ -998,10 +1166,8 @@
   $('oasisFind').addEventListener('input', e => { S.oasisFind = e.target.value; renderOasis(); });
   // "open in feed" links on the Large loads and OASIS tabs, and the catalogue counts
   function openTopic(topic){
-    S.region = 'ALL'; S.entity = null; S.cats.clear(); S.q = ''; $('q').value = ''; S.status = 'ALL'; $('statusSel').value = 'ALL';
-    S.topics = new Set([topic]);
-    document.querySelectorAll('#regionSeg button').forEach(x => x.classList.toggle('active', x.dataset.region === 'ALL'));
-    if(location.hash === '#feed') setView('feed'); else location.hash = 'feed';
+    clearAllFilters(); S.topics.add(topic); syncFeedControls();
+    goView('feed');
   }
   ['view-loads','view-oasis'].forEach(id => $(id).addEventListener('click', e => {
     const b = e.target.closest('[data-act]'); if(!b) return;
@@ -1047,6 +1213,7 @@
   feedEl.addEventListener('click', e => {
     const b = e.target.closest('[data-act]'); if(!b) return;
     const id = b.dataset.id, act = b.dataset.act;
+    if(act === 'clear-filters'){ clearAllFilters(); refreshFeed(); $('q').focus(); return; }
     if(act === 'feed-more'){ S.feedLimit += 40; renderFeed(); return; }
     if(act === 'feed-all'){ S.feedLimit = 100000; renderFeed(); return; }
     if(act === 'toggle-review'){ S.openReview.has(id) ? S.openReview.delete(id) : S.openReview.add(id); renderFeed(); resolveNames(); }
@@ -1097,10 +1264,8 @@
     if(act === 'proj-feed'){
       const p = S.projects.find(x => x.id === pid); if(!p) return;
       // clear every feed filter so the feed shows exactly the count on the button
-      S.region = 'ALL'; S.entity = b.dataset.entity || p.entity; S.cats.clear(); S.topics.clear(); S.q = ''; $('q').value = '';
-      S.status = 'ALL'; $('statusSel').value = 'ALL';
-      document.querySelectorAll('#regionSeg button').forEach(x => x.classList.toggle('active', x.dataset.region === 'ALL'));
-      if(location.hash === '#feed') setView('feed'); else location.hash = 'feed';
+      clearAllFilters(); S.entity = b.dataset.entity || p.entity; syncFeedControls();
+      goView('feed');
     }
   });
   $('backupExport').addEventListener('click', () => {
@@ -1125,11 +1290,35 @@
     const field = ds.check ? 'checks' : ds.bod ? 'bod' : ds.ans ? 'answered' : null, key = ds.check || ds.bod || ds.ans;
     if(!field || !pid || !S.db || !S.canWrite) return;
     const p = S.projects.find(x => x.id === pid);
-    // send the whole map so the result doesn't depend on whether update() merges nested fields
-    const map = Object.assign({}, p && p[field], {[key]: e.target.checked});
-    try{ await S.db.doc('projects/' + pid).update({[field]: map}); }
-    catch(err){ e.target.checked = !e.target.checked; toast('Could not update the project.'); }
+    if(!p) return;
+    // send the whole map so the result doesn't depend on whether update() merges nested fields;
+    // build it on top of earlier ticks whose saves haven't come back yet, so they aren't overwritten
+    const k = pendKey(pid, field), checked = e.target.checked;
+    (pendingTicks[k] = pendingTicks[k] || {})[key] = checked;
+    const map = projField(p, field);
+    try{
+      await S.db.doc('projects/' + pid).update({[field]: map});
+      // normally cleared when the saved project arrives; this covers a save that never shows up
+      setTimeout(() => { const t = pendingTicks[k]; if(t && t[key] === checked){ delete t[key]; if(!Object.keys(t).length) delete pendingTicks[k]; scheduleRender(); } }, 15000);
+    }catch(err){
+      const t = pendingTicks[k]; if(t){ delete t[key]; if(!Object.keys(t).length) delete pendingTicks[k]; }
+      e.target.checked = !checked; toast('Could not update the project.');
+    }
   });
+  /* Ticks on project checklists that the data store hasn't confirmed yet, by project and field. */
+  const pendingTicks = {};
+  const pendKey = (pid, field) => pid + '|' + field;
+  function projField(p, field){ return Object.assign({}, p[field], pendingTicks[pendKey(p.id, field)]); }
+  // take a new list of projects, dropping pending ticks that it now confirms
+  function setProjects(docs){
+    S.projects = docs;
+    Object.keys(pendingTicks).forEach(k => {
+      const i = k.lastIndexOf('|'), p = docs.find(x => x.id === k.slice(0, i)), field = k.slice(i + 1), t = pendingTicks[k];
+      if(!p){ delete pendingTicks[k]; return; }
+      Object.keys(t).forEach(key => { if(!!(p[field] || {})[key] === t[key]) delete t[key]; });
+      if(!Object.keys(t).length) delete pendingTicks[k];
+    });
+  }
 
   /* ---------------- browser-only store ----------------
    * Off claude.ai (e.g. a static host) reviews and projects are kept in this
@@ -1198,13 +1387,77 @@
     $('snapshotBanner').hidden = false;
     scheduleRender();
   }
+  // one short line about where reviews and projects are kept; where documents come from is on the
+  // "Last checked" chip and in the footer. It can be dismissed, unless storage is blocked (then work is at risk).
+  const BANNER_KEY = 'iw-banner-local-v1';
+  function localBanner(){
+    const blocked = !!(S.local && !S.local.persistent);
+    $('snapshotBanner').classList.toggle('info', !blocked);
+    $('bannerIcon').textContent = blocked ? '⚠' : 'ⓘ';
+    $('bannerText').innerHTML = blocked
+      ? 'This browser blocks site storage, so reviews and projects last only until you close the page. Use <a href="#projects">Back up</a> on the Projects tab before leaving.'
+      : 'Reviews and projects are saved in this browser only. <a href="#projects">Back up</a> to keep a copy or move them to another device.';
+    let dismissed = false; try{ dismissed = localStorage.getItem(BANNER_KEY) === '1'; }catch(e){}
+    $('bannerClose').hidden = blocked;
+    $('snapshotBanner').hidden = !blocked && dismissed;
+  }
+  $('bannerClose').addEventListener('click', () => {
+    try{ localStorage.setItem(BANNER_KEY, '1'); }catch(e){}
+    $('snapshotBanner').hidden = true;
+  });
   function useLocal(){
     const local = localStore();
     S.db = local; S.local = local; S.live = true; S.canWrite = true;
-    $('bannerText').innerHTML = `Projects and reviews on this copy are saved in this browser only${local.persistent ? '' : ', and only until you close the page because this browser blocks site storage'}. Use <b>Back up</b> on the Projects tab to keep a copy. Documents are the snapshot bundled with this site; the <a href="${LIVE_URL}" target="_blank" rel="noopener">live dashboard</a> has weekly updates and shared reviews.`;
-    $('snapshotBanner').hidden = false;
+    localBanner();
+    // the footer describes the claude.ai dashboard's weekly check; this copy works differently
+    $('about').innerHTML = `<b>How this copy works.</b> Documents, the comparisons, upcoming dates and digests come from the snapshot bundled with this site. If the site also runs the weekly GitHub check, new documents it finds at the 11 grid operators are added to the feed; it doesn't re-check links, record revisions or update the comparisons. <b>Effective</b> is the date a requirement took effect as the source states it; where a source states none the card says so and shows the publication date. <b>Added</b> is the day the item entered this tracker. <b>Changed in 12 mo</b> counts documents published, revised or taking effect in the trailing 12 months. Reviews and projects are saved in this browser only; the <a href="${LIVE_URL}" target="_blank" rel="noopener">live dashboard</a> shares them with your team. Always confirm against the linked source before relying on a document for filings or engineering work; this tracker is a change-detection aid, not a legal record.`;
     subscribe('reviews', docs => { S.reviews = Object.fromEntries(docs.map(d => [d.id, d])); });
-    subscribe('projects', docs => { S.projects = docs; });
+    subscribe('projects', setProjects);
+    scheduleRender();
+  }
+  /* ---------------- weekly GitHub check ----------------
+   * On a static host the GitHub Actions job (scripts/check-updates.mjs) writes
+   * data/updates.json every Monday. Its documents are added to the bundled
+   * snapshot; a document the snapshot already has (same id, URL or title)
+   * keeps the snapshot's fuller record. */
+  const normUrl = u => String(u || '').trim().toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/#.*$/, '').replace(/\/+$/, '');
+  const normTitle = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  function nextMonday(){
+    const d = toDate(todayStr()); d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7));
+    return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+  }
+  function mergeWeekly(data){
+    const ids = new Set(S.docs.map(d => d.id));
+    const urls = new Set(S.docs.map(d => normUrl(d.url)).filter(Boolean));
+    const titles = new Set(S.docs.map(d => normTitle(d.title)).filter(Boolean));
+    const added = [];
+    data.updates.forEach(u => {
+      if(!u || typeof u !== 'object' || !u.title || !u.entity) return;
+      const nu = normUrl(u.url), nt = normTitle(u.title);
+      if((nu && urls.has(nu)) || titles.has(nt) || (!nu && ids.has(u.id))) return; // already tracked
+      let id = String(u.id || ''), n = 2;
+      if(!id || ids.has(id)) { const base = 'gh-' + (id || nt.replace(/ /g, '-').slice(0, 40)); id = base; while(ids.has(id)) id = base + '-' + n++; }
+      ids.add(id); if(nu) urls.add(nu); titles.add(nt);
+      added.push(Object.assign({}, u, {id, region:(ENTITY[u.entity] || {}).region || u.region}));
+    });
+    S.docs = S.docs.concat(added);
+    const m = data.meta || {}, cur = S.meta || {};
+    if(m.lastRun && (!cur.lastRun || String(m.lastRun) > String(cur.lastRun))){
+      S.meta = Object.assign({}, cur, {lastRun:m.lastRun, nextRun:nextMonday(), schedule:'every Monday at 08:00 IST (GitHub Actions)'});
+    }
+    const problem = /could not complete/i.test(m.notes || '') ? String(m.notes).replace(/^.*?(could not complete)/i, '$1') : '';
+    S.weekly = {added:added.length, lastRun:m.lastRun || null, problem};
+  }
+  async function loadWeeklyCheck(){
+    let data;
+    try{
+      const res = await fetch('data/updates.json', {cache:'no-store'});
+      if(!res.ok) return;
+      data = await res.json();
+    }catch(e){ return; } // opened from disk, or the site has no weekly check
+    if(!data || !Array.isArray(data.updates)) return;
+    mergeWeekly(data);
+    localBanner();
     scheduleRender();
   }
   function subscribe(path, onDocs, opts){
@@ -1214,9 +1467,11 @@
       err => { console.error(path + ' subscription error', err); if(path === 'updates' && !S.fallback) useSnapshot(); });
   }
   async function init(){
-    let initial = location.hash.slice(1);
+    let [initial, params] = splitHash(location.hash);
     if(!initial){ try{ initial = localStorage.getItem('iw-view') || ''; }catch(e){} }
     S.view = ['feed','emt','loads','oasis','upcoming','projects','digest'].includes(initial) ? initial : 'feed';
+    // filters from a shared or reloaded feed link
+    if(S.view === 'feed' && params != null){ applyFeedParams(params); syncFeedControls(); }
     try{ S.density = localStorage.getItem('iw-density') === 'compact' ? 'compact' : 'full'; }catch(e){}
     document.querySelectorAll('#densitySeg button').forEach(x => x.classList.toggle('active', x.dataset.density === S.density));
     const narrow = window.matchMedia && window.matchMedia('(max-width:860px)').matches;
@@ -1234,7 +1489,7 @@
 
     let db = null;
     try{ db = (window.claude && typeof window.claude.use === 'function') ? await window.claude.use('db') : null; }catch(e){ db = null; }
-    if(!db){ useLocal(); return; }
+    if(!db){ useLocal(); loadWeeklyCheck(); return; }
     S.db = db; S.live = true;
     try{ S.user = await window.claude.use('user'); }catch(e){ S.user = null; }
     try{ S.downloads = await window.claude.use('downloads'); }catch(e){ S.downloads = null; }
@@ -1248,11 +1503,12 @@
     subscribe('emtMatrix', docs => { S.matrix = docs; }, {limit:200});
     // keep the bundled rows until the live collections have content
     subscribe('loadMatrix', docs => { if(docs.length) S.loads = docs; }, {limit:200});
-    subscribe('oasis', docs => { if(docs.length) S.oasis = docs; }, {limit:300});
+    // live rows win; bundled providers the live collection doesn't have yet are kept
+    subscribe('oasis', docs => { if(docs.length) S.oasis = withBundled(docs, snap.oasis); }, {limit:300});
     subscribe('milestones', docs => { S.milestones = docs; }, {limit:500});
     subscribe('digests', docs => { S.digests = docs; }, {limit:60});
     subscribe('reviews', docs => { S.reviews = Object.fromEntries(docs.map(d => [d.id, d])); }, {limit:1000});
-    subscribe('projects', docs => { S.projects = docs; }, {limit:300});
+    subscribe('projects', setProjects, {limit:300});
     db.doc('meta/status').onSnapshot(s => { if(S.fallback) return; S.meta = s.exists ? s.data() : S.meta; scheduleRender(); }, err => console.error('meta subscription error', err));
     scheduleRender();
   }

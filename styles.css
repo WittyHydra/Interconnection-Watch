@@ -361,3 +361,51 @@ table.matrix{ border-collapse:separate; border-spacing:0; width:100%; font-size:
 .checklist.bod a:hover{ text-decoration-color:currentColor; }
 .checklist.bod li.done .t a{ text-decoration:line-through; }
 .checklist.bod .lowconf{ color:var(--warn); }
+
+/* ---------- smoother flow ---------- */
+/* the tab row scrolls sideways on small screens; the fade at its edges already shows that, so hide the scrollbar */
+.tabs{ scrollbar-width:none; }
+.tabs::-webkit-scrollbar{ display:none; }
+/* summary counters double as shortcuts */
+button.stat{ display:block; width:100%; text-align:left; font:inherit; color:inherit; cursor:pointer; transition:border-color .15s, background-color .15s; }
+.stat .n, .stat .l{ display:block; }
+button.stat:hover{ border-color:var(--accent); }
+@media (max-width:860px){ .stats button.stat{ width:auto; } } /* one swipeable row of counters, not one counter per screen */
+button.stat[aria-pressed="true"]{ border-color:var(--accent); background:var(--accent-tint); box-shadow:inset 0 0 0 1px var(--accent); }
+/* notices */
+.banner .grow{ flex:1; min-width:0; }
+.banner.info{ background:var(--surface); border-color:var(--border); color:var(--ink-muted); font-weight:400; }
+.banner.info a{ color:var(--accent-ink); font-weight:600; }
+.banner-x{ flex:none; border:none; background:transparent; color:inherit; font-size:18px; line-height:1; padding:2px 7px; border-radius:6px; cursor:pointer; }
+.banner-x:hover{ background:var(--surface-2); color:var(--ink); }
+.run-chip.partial .dot{ background:var(--warn); }
+/* search: "/" hint */
+.search-box{ position:relative; }
+.search-box .input{ padding-right:32px; }
+.kbd{ position:absolute; right:8px; top:50%; transform:translateY(-50%); font:600 11px var(--f-mono); color:var(--ink-muted); border:1px solid var(--border); border-radius:4px; padding:0 5px; pointer-events:none; }
+.search-box:focus-within .kbd, .search-box .input:not(:placeholder-shown) ~ .kbd{ display:none; }
+@media (hover:none){ .kbd{ display:none; } }
+/* active filter chips above the results */
+.active-filters{ display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:0 0 8px; }
+.fchip{ display:inline-flex; align-items:center; gap:2px; background:var(--accent-tint); color:var(--accent-ink); border:1px solid transparent; border-radius:999px; padding:3px 4px 3px 10px; font-size:12px; font-weight:600; cursor:pointer; max-width:100%; }
+.fchip .x{ font-size:15px; line-height:1; padding:0 5px; opacity:.7; }
+.fchip:hover{ border-color:var(--accent); }
+.fchip:hover .x{ opacity:1; }
+.active-filters .linkish{ font-size:12px; margin-left:4px; }
+.empty .btn{ margin-top:12px; }
+/* phones: reach the documents sooner */
+@media (max-width:600px){
+  .app{ padding-block:16px 48px; }
+  .topbar{ gap:10px; padding-bottom:12px; align-items:center; }
+  .topbar h1{ font-size:21px; margin:0; }
+  .topbar .sub{ display:none; }
+  .chips-right{ gap:6px; }
+  .run-chip{ padding:5px 10px; gap:6px; box-shadow:none; }
+  .run-chip .label{ font-size:9.5px; }
+  .run-chip .val{ font-size:12px; }
+  .banner{ margin-top:12px; padding:7px 10px; font-size:12px; }
+  .tabs{ margin:12px 0; }
+  .stats .stat{ min-width:112px; padding:7px 10px; }
+  .stats .stat .n{ font-size:17px; }
+  .stats .stat .l{ font-size:10px; }
+}

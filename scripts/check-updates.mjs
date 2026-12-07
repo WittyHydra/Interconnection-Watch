@@ -189,9 +189,21 @@ async function main() {
       totalAdded += added;
       console.log(`[${group.key}] +${added} new finding(s)`);
     } catch (err) {
-      console.error(`[${group.key}] research failed:`, err.message || err);
+      const why = String(err.message || err); // SDK errors start with the HTTP status
+      console.error(`[${group.key}] research failed: ${why}`);
+      // shows on the workflow run's summary page as well as in the log
+      console.log(`::warning title=${group.key} research failed::${why.replace(/\r?\n/g, " ")}`);
       unreachable.push(group.key);
     }
+  }
+
+  // If no group could be researched, fail the run so GitHub reports it (and emails
+  // the repo owner) instead of committing a "successful" run that checked nothing.
+  // The data file is left untouched, so the page's "Last checked" date goes stale.
+  if (unreachable.length === GROUPS.length) {
+    console.log(`::error title=Weekly check failed::Research failed for every group (${unreachable.join(", ")}). Check the errors above; the usual cause is a missing or invalid ANTHROPIC_API_KEY secret.`);
+    process.exitCode = 1;
+    return;
   }
 
   const aged = ageOutOldChanges(updates, runDate);
@@ -203,7 +215,7 @@ async function main() {
 
   const meta = {
     lastRun: runDate,
-    sourcesChecked: 11,
+    sourcesChecked: GROUPS.filter((g) => !unreachable.includes(g.key)).reduce((n, g) => n + g.entities.length, 0),
     totalUpdates: updates.length,
     notes: notesParts.join(" "),
   };

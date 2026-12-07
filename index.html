@@ -29,8 +29,9 @@
   </header>
 
   <div class="banner" id="snapshotBanner" hidden>
-    <span aria-hidden="true">⚠</span>
-    <span id="bannerText">You're viewing the snapshot bundled with this file. Reviews, projects and live updates need the <a href="https://claude.ai/artifact/ATpyMFcT1je9XRz4A6p6w9" target="_blank" rel="noopener">live dashboard</a>.</span>
+    <span aria-hidden="true" id="bannerIcon">⚠</span>
+    <span id="bannerText" class="grow">You're viewing the snapshot bundled with this file. Reviews, projects and live updates need the <a href="https://claude.ai/artifact/ATpyMFcT1je9XRz4A6p6w9" target="_blank" rel="noopener">live dashboard</a>.</span>
+    <button type="button" class="banner-x" id="bannerClose" aria-label="Dismiss this notice" hidden>×</button>
   </div>
 
   <div id="tabsAnchor" aria-hidden="true"></div>
@@ -45,13 +46,14 @@
   </nav>
 
   <section class="stats" aria-label="Summary">
-    <div class="stat"><div class="n" id="statSources">0</div><div class="l">Sources tracked</div></div>
-    <div class="stat"><div class="n" id="statTotal">0</div><div class="l">Documents logged</div></div>
-    <div class="stat signal"><div class="n" id="statNew">0</div><div class="l">Changed in 12 mo</div></div>
-    <div class="stat emt"><div class="n" id="statEmt">0</div><div class="l">EMT guidelines</div></div>
-    <div class="stat load"><div class="n" id="statLoad">0</div><div class="l">Large-load documents</div></div>
-    <div class="stat signal"><div class="n" id="statSoon">0</div><div class="l">Dates in next 90 days</div></div>
-    <div class="stat bad"><div class="n" id="statAction">0</div><div class="l">Marked action needed</div></div>
+    <!-- each counter is a shortcut: it opens the matching documents or view; the filtering ones toggle -->
+    <button type="button" class="stat" data-stat="sources" title="Browse sources in the filter panel"><span class="n" id="statSources">0</span><span class="l">Sources tracked</span></button>
+    <button type="button" class="stat" data-stat="all" title="Show all documents"><span class="n" id="statTotal">0</span><span class="l">Documents logged</span></button>
+    <button type="button" class="stat signal" data-stat="recent" aria-pressed="false" title="Show only documents changed in the last 12 months"><span class="n" id="statNew">0</span><span class="l">Changed in 12 mo</span></button>
+    <button type="button" class="stat emt" data-stat="emt" aria-pressed="false" title="Show only EMT guidelines"><span class="n" id="statEmt">0</span><span class="l">EMT guidelines</span></button>
+    <button type="button" class="stat load" data-stat="load" aria-pressed="false" title="Show only large-load documents"><span class="n" id="statLoad">0</span><span class="l">Large-load documents</span></button>
+    <button type="button" class="stat signal" data-stat="soon" title="Open upcoming dates for the next 90 days"><span class="n" id="statSoon">0</span><span class="l">Dates in next 90 days</span></button>
+    <button type="button" class="stat bad" data-stat="action" aria-pressed="false" title="Show only documents marked action needed"><span class="n" id="statAction">0</span><span class="l">Marked action needed</span></button>
   </section>
 
   <!-- FEED -->
@@ -82,7 +84,7 @@
       </details>
       <div>
         <div class="toolbar sticky">
-          <div class="grow"><label class="sr-only" for="q">Search documents</label><input class="input" id="q" type="search" placeholder="Search titles, summaries, dockets, notes…" autocomplete="off"></div>
+          <div class="grow search-box"><label class="sr-only" for="q">Search documents</label><input class="input" id="q" type="search" placeholder="Search titles, summaries, dockets, notes…" autocomplete="off" aria-keyshortcuts="/"><kbd class="kbd" aria-hidden="true">/</kbd></div>
           <label class="sr-only" for="sortSel">Sort</label>
           <select class="select" id="sortSel">
             <option value="effective">Sort: effective date</option>
@@ -106,7 +108,8 @@
           </div>
           <button class="btn" type="button" id="exportFeed">Export CSV</button>
         </div>
-        <p class="result-line" id="resultLine"></p>
+        <div class="active-filters" id="activeFilters" aria-label="Active filters" hidden></div>
+        <p class="result-line" id="resultLine" aria-live="polite"></p>
         <div id="feedList"></div>
       </div>
     </div>
@@ -221,7 +224,7 @@
     <div id="digestList" class="cards"></div>
   </section>
 
-  <footer class="about">
+  <footer class="about" id="about">
     <b>How this works.</b> A scheduled check runs every Monday morning (IST). It looks for new or revised documents from each source (including large-load application rules and OASIS postings such as tariffs, business practices, ATC, study metrics and line ratings), re-checks links, records revisions, updates the EMT comparison and upcoming dates, and emails a digest. <b>Effective</b> is the date a requirement took effect as the source states it (regulator acceptance, manual revision or adoption); where a source states none the card says so and shows the publication date. <b>Added</b> is the day the item entered this tracker. <b>Changed in 12 mo</b> marks activity in the trailing 12 months. Review status, owners, notes and projects are shared with everyone who can open this page. Always confirm against the linked source before relying on a document for filings or engineering work; this tracker is a change-detection aid, not a legal record.
   </footer>
 </div>
