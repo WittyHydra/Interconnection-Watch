@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+</head>
+<body>
+<title>Interconnection Watch</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=Public+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="styles.css">
+
+<div class="app">
+  <header class="topbar">
+    <div>
+      <h1>Interconnection Watch</h1>
+      <p class="sub">Interconnection procedures, EMT modeling guidelines and study criteria across North American grid operators, reliability bodies and transmission owners, with the date each took effect.</p>
+    </div>
+    <div class="chips-right">
+      <div class="run-chip" id="runChip">
+        <div class="dot"></div>
+        <div><div class="label">Last checked</div><div class="val" id="runVal">—</div></div>
+      </div>
+      <div class="run-chip" id="nextChip">
+        <div class="dot"></div>
+        <div><div class="label">Next check</div><div class="val" id="nextVal">—</div></div>
+      </div>
+    </div>
+  </header>
+
+  <div class="banner" id="snapshotBanner" hidden>
+    <span aria-hidden="true">⚠</span>
+    <span id="bannerText">You're viewing the snapshot bundled with this file. Reviews, projects and live updates need the <a href="https://claude.ai/artifact/ATpyMFcT1je9XRz4A6p6w9" target="_blank" rel="noopener">live dashboard</a>.</span>
+  </div>
+
+  <div id="tabsAnchor" aria-hidden="true"></div>
+  <nav class="tabs" id="tabs" aria-label="Views">
+    <a href="#feed" data-view="feed">Feed <span class="count" id="cFeed">0</span></a>
+    <a href="#emt" data-view="emt">EMT comparison <span class="count" id="cEmt">0</span></a>
+    <a href="#loads" data-view="loads">Large loads <span class="count" id="cLoads">0</span></a>
+    <a href="#oasis" data-view="oasis">OASIS <span class="count" id="cOasis">0</span></a>
+    <a href="#upcoming" data-view="upcoming">Upcoming dates <span class="count" id="cUp">0</span></a>
+    <a href="#projects" data-view="projects">Projects <span class="count" id="cProj">0</span></a>
+    <a href="#digest" data-view="digest">Weekly digest <span class="count" id="cDig">0</span></a>
+  </nav>
+
+  <section class="stats" aria-label="Summary">
+    <div class="stat"><div class="n" id="statSources">0</div><div class="l">Sources tracked</div></div>
+    <div class="stat"><div class="n" id="statTotal">0</div><div class="l">Documents logged</div></div>
+    <div class="stat signal"><div class="n" id="statNew">0</div><div class="l">Changed in 12 mo</div></div>
+    <div class="stat emt"><div class="n" id="statEmt">0</div><div class="l">EMT guidelines</div></div>
+    <div class="stat load"><div class="n" id="statLoad">0</div><div class="l">Large-load documents</div></div>
+    <div class="stat signal"><div class="n" id="statSoon">0</div><div class="l">Dates in next 90 days</div></div>
+    <div class="stat bad"><div class="n" id="statAction">0</div><div class="l">Marked action needed</div></div>
+  </section>
+
+  <!-- FEED -->
+  <section id="view-feed" data-panel="feed">
+    <div class="layout">
+      <details class="rail-toggle" id="railToggle" open><summary>Filters <span class="muted" id="filterSummary" style="font-weight:400;font-size:12px"></span></summary>
+      <aside class="rail" aria-label="Filters">
+        <div class="rail-card">
+          <div class="rail-title">Region</div>
+          <div class="seg" id="regionSeg">
+            <button type="button" data-region="ALL" class="active">All</button>
+            <button type="button" data-region="US">US</button>
+            <button type="button" data-region="CA">Canada</button>
+            <button type="button" data-region="NA">Continent</button>
+          </div>
+          <div class="source-find"><label class="sr-only" for="sourceFind">Find a source</label><input class="input" id="sourceFind" type="search" placeholder="Find a source…" autocomplete="off"></div>
+          <div id="entityList"></div>
+        </div>
+        <div class="rail-card">
+          <div class="rail-title">Topic</div>
+          <div class="cat-list" id="topicList"></div>
+        </div>
+        <div class="rail-card">
+          <div class="rail-title">Category</div>
+          <div class="cat-list" id="catList"></div>
+        </div>
+      </aside>
+      </details>
+      <div>
+        <div class="toolbar sticky">
+          <div class="grow"><label class="sr-only" for="q">Search documents</label><input class="input" id="q" type="search" placeholder="Search titles, summaries, dockets, notes…" autocomplete="off"></div>
+          <label class="sr-only" for="sortSel">Sort</label>
+          <select class="select" id="sortSel">
+            <option value="effective">Sort: effective date</option>
+            <option value="published">Sort: published date</option>
+            <option value="added">Sort: recently added</option>
+            <option value="entity">Sort: operator A–Z</option>
+          </select>
+          <label class="sr-only" for="statusSel">Review status</label>
+          <select class="select" id="statusSel">
+            <option value="ALL">Any status</option>
+            <option value="unreviewed">Not reviewed</option>
+            <option value="new">New</option>
+            <option value="reviewed">Reviewed</option>
+            <option value="action">Action needed</option>
+            <option value="mine">Assigned to me</option>
+            <option value="broken">Broken links</option>
+          </select>
+          <div class="seg" id="densitySeg" style="flex:0 0 auto" role="group" aria-label="Card density">
+            <button type="button" data-density="full" class="active">Detailed</button>
+            <button type="button" data-density="compact">Compact</button>
+          </div>
+          <button class="btn" type="button" id="exportFeed">Export CSV</button>
+        </div>
+        <p class="result-line" id="resultLine"></p>
+        <div id="feedList"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- EMT -->
+  <section id="view-emt" data-panel="emt" hidden>
+    <div class="toolbar">
+      <div class="seg" id="matrixMode" style="flex:0 1 auto">
+        <button type="button" data-mode="glance" class="active">At a glance</button>
+        <button type="button" data-mode="full">Full detail</button>
+      </div>
+      <label class="sr-only" for="emtFind">Filter rows</label><input class="input" id="emtFind" type="search" placeholder="Filter operators…" style="max-width:200px">
+      <span class="grow muted" style="font-size:12px">One row per operator and non-RTO utility. The table scrolls inside its box; the header row and operator column stay put.</span>
+      <button class="btn" type="button" id="exportMatrix">Export CSV</button>
+    </div>
+    <div id="matrix"></div>
+    <div class="legend" id="matrixLegend"></div>
+  </section>
+
+  <!-- LARGE LOADS -->
+  <section id="view-loads" data-panel="loads" hidden>
+    <div class="toolbar">
+      <div class="seg" id="loadsMode" style="flex:0 1 auto">
+        <button type="button" data-mode="glance" class="active">At a glance</button>
+        <button type="button" data-mode="full">Full detail</button>
+      </div>
+      <label class="sr-only" for="loadsFind">Filter rows</label><input class="input" id="loadsFind" type="search" placeholder="Filter operators/utilities…" style="max-width:220px">
+      <span class="grow muted" style="font-size:12px">How to apply to connect a large load (data centres, computational loads, industrial) with each operator and key utilities: thresholds, study process, technical and model requirements, commercial terms.</span>
+      <button class="btn" type="button" id="exportLoads">Export CSV</button>
+    </div>
+    <div id="loadsTable"></div>
+    <div class="legend" id="loadsLegend"></div>
+  </section>
+
+  <!-- OASIS -->
+  <section id="view-oasis" data-panel="oasis" hidden>
+    <div class="toolbar">
+      <label class="sr-only" for="oasisPost">Posting type</label>
+      <select class="select" id="oasisPost"><option value="">All posting types</option></select>
+      <label class="sr-only" for="oasisFind">Filter providers</label><input class="input" id="oasisFind" type="search" placeholder="Filter providers…" style="max-width:200px">
+      <span class="grow muted" style="font-size:12px">What an OASIS node (OATI webSmartOASIS or an RTO's own OASIS) publishes, the rule behind each posting, and which providers the weekly check watches.</span>
+      <button class="btn" type="button" id="exportOasis">Export CSV</button>
+    </div>
+    <h2 class="sub-head">What OASIS monitors</h2>
+    <div id="oasisCatalog"></div>
+    <h2 class="sub-head">Transmission providers</h2>
+    <div id="oasisProviders"></div>
+    <div class="legend" id="oasisLegend"></div>
+  </section>
+
+  <!-- UPCOMING -->
+  <section id="view-upcoming" data-panel="upcoming" hidden>
+    <div class="toolbar">
+      <div class="seg" id="upRange" style="flex:0 1 auto">
+        <button type="button" data-days="90">90 days</button>
+        <button type="button" data-days="180" class="active">180 days</button>
+        <button type="button" data-days="365">1 year</button>
+        <button type="button" data-days="9999">All</button>
+      </div>
+      <label class="sr-only" for="upEntity">Operator</label>
+      <select class="select" id="upEntity"><option value="">All operators</option></select>
+      <span class="grow"></span>
+      <button class="btn" type="button" id="exportUp">Export CSV</button>
+    </div>
+    <div id="upcomingList"></div>
+  </section>
+
+  <!-- PROJECTS -->
+  <section id="view-projects" data-panel="projects" hidden>
+    <div class="proj-layout">
+      <div id="projectList"></div>
+      <aside class="rail-card" aria-labelledby="projFormTitle">
+        <div class="rail-title" id="projFormTitle">Add a project</div>
+        <form class="form" id="projForm" autocomplete="off">
+          <div class="field"><label for="p-name">Project name</label><input class="input" id="p-name" required maxlength="120" placeholder="e.g. Sandy Creek Solar + BESS"></div>
+          <div class="field"><label for="p-client">Client</label><input class="input" id="p-client" maxlength="120"></div>
+          <div class="two">
+            <div class="field"><label for="p-entity">Grid operator</label><select class="select" id="p-entity" required></select></div>
+            <div class="field"><label for="p-to">Transmission owner</label><select class="select" id="p-to"><option value="">None / other</option></select></div>
+          </div>
+          <div class="two">
+            <div class="field"><label for="p-cycle">Queue / cycle</label><input class="input" id="p-cycle" maxlength="60" placeholder="e.g. Cycle 1, DPP-2025"></div>
+            <div class="field"><label for="p-mw">Size (MW)</label><input class="input" id="p-mw" type="number" min="0" step="0.1"></div>
+          </div>
+          <div class="two">
+            <div class="field"><label for="p-tech">Technology</label>
+              <select class="select" id="p-tech">
+                <option>Solar PV</option><option>Wind</option><option>Battery storage</option><option>Hybrid (solar + storage)</option><option>Synchronous</option><option>Large load</option><option>HVDC / FACTS</option>
+              </select></div>
+            <div class="field"><label for="p-cod">Target COD</label><input class="input" id="p-cod" type="date"></div>
+          </div>
+          <div class="field"><label for="p-notes">Notes</label><textarea class="textarea" id="p-notes" maxlength="2000"></textarea></div>
+          <div class="row" style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn primary" type="submit" id="p-submit">Add project</button>
+            <button class="btn" type="button" id="p-cancel" hidden>Cancel edit</button>
+          </div>
+          <p class="muted" id="p-hint" style="font-size:12px;margin:0">Each project gets a requirements checklist, a basis-of-design document list, scoping questions and the dates that affect it.</p>
+        </form>
+        <div class="row" id="localBackup" hidden style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
+          <button class="btn" type="button" id="backupExport">Back up projects &amp; reviews</button>
+          <button class="btn" type="button" id="backupImport">Restore from backup</button>
+          <input type="file" id="backupFile" accept="application/json,.json" hidden>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- DIGEST -->
+  <section id="view-digest" data-panel="digest" hidden>
+    <div class="toolbar"><p class="result-line grow" id="digestNote" style="margin:0"></p><button class="btn" type="button" id="exportSnapshot" hidden title="Download data.js built from the live data, to refresh a static copy">Download data.js snapshot</button></div>
+    <div id="digestList" class="cards"></div>
+  </section>
+
+  <footer class="about">
+    <b>How this works.</b> A scheduled check runs every Monday morning (IST). It looks for new or revised documents from each source (including large-load application rules and OASIS postings such as tariffs, business practices, ATC, study metrics and line ratings), re-checks links, records revisions, updates the EMT comparison and upcoming dates, and emails a digest. <b>Effective</b> is the date a requirement took effect as the source states it (regulator acceptance, manual revision or adoption); where a source states none the card says so and shows the publication date. <b>Added</b> is the day the item entered this tracker. <b>Changed in 12 mo</b> marks activity in the trailing 12 months. Review status, owners, notes and projects are shared with everyone who can open this page. Always confirm against the linked source before relying on a document for filings or engineering work; this tracker is a change-detection aid, not a legal record.
+  </footer>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<button type="button" class="to-top" id="toTop" hidden aria-label="Back to top">↑ Top</button>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+
+</body>
+</html>
